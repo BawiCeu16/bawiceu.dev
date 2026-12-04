@@ -57,12 +57,13 @@
             scroll-behavior: smooth;
             height: 100%;
             overflow-y: scroll;
+            background-color: var(--background-color);
         }
 
         /* Body styling */
         body {
             font-family: sans-serif;
-            background-color: var(--background-color);
+            background-color: transparent;
             color: var(--text-color);
         }
 
@@ -91,6 +92,24 @@
         }
 
         /* =========================================
+           SCROLL-REACTIVE HALFTONE CANVAS
+           ========================================= */
+        /*
+           Fixed full-viewport canvas rendering large, randomized, fading
+           halftone circles and geometric shapes that continuously animate
+           and react dynamically to scrolling.
+        */
+        .halftone-bg {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+            display: block;
+        }
+
+        /* =========================================
            SHARED SCREEN STYLES
            ========================================= */
         /* 
@@ -98,6 +117,8 @@
            Flexbox is used to center content.
         */
         .screen {
+            position: relative;
+            z-index: 1;
             height: 100vh;
             width: 100%;
             display: flex;
@@ -260,19 +281,20 @@
             height: 100%;
             object-fit: cover;
             display: block;
-            transition: opacity 0.3s ease;
+            transition: filter 0.3s ease, opacity 0.3s ease;
             pointer-events: none;
             /* Prevent context menu on image */
         }
 
         .app-icon:hover img {
-            opacity: 0.5;
+            filter: brightness(0.5);
         }
 
         /* Screenshot Display Area */
         .screenshot-display {
             flex: 2;
-            background-color: rgba(255, 255, 255, 0.05);
+            background-color: #0d0d0d;
+            border-radius: 15px;
             overflow: hidden;
             display: flex;
             flex-direction: column;
@@ -306,10 +328,9 @@
         }
 
         .placeholder-text {
-            color: var(--text-color);
+            color: #999999;
             font-size: 1.5em;
             text-align: center;
-            opacity: 0.6;
             transition: opacity 0.3s ease;
         }
 
@@ -327,7 +348,6 @@
             overflow: hidden;
             white-space: nowrap;
             box-sizing: border-box;
-            opacity: 0.2;
         }
 
         /* Infinite scrolling text animation */
@@ -340,7 +360,7 @@
             font-variation-settings: "slnt" 0, "wdth" 151, "wght" 819, "GRAD" 54, "XOPQ" 175, "XTRA" 545, "YOPQ" 96, "YTDE" -203, "YTFI" 738, "YTLC" 514, "YTUC" 712;
             text-transform: uppercase;
             letter-spacing: 0px;
-            color: var(--text-color);
+            color: #333333;
             animation: slow-marquee-animation 300s linear infinite;
         }
 
@@ -367,15 +387,13 @@
 
         .minimal-social-link {
             font-size: 2em;
-            color: var(--text-color);
-            opacity: 0.4;
-            transition: color 0.3s ease, opacity 0.3s ease;
+            color: #666666;
+            transition: color 0.3s ease;
             text-decoration: none;
         }
 
         .minimal-social-link:hover {
             color: var(--primary-color);
-            opacity: 1;
         }
 
         /* =========================================
@@ -457,10 +475,19 @@
                 font-size: 1.8em;
             }
         }
+
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto;
+            }
+        }
     </style>
 </head>
 
 <body>
+
+    <!-- Scroll-Reactive Halftone Background Canvas -->
+    <canvas id="halftoneCanvas" class="halftone-bg" aria-hidden="true"></canvas>
 
     <!-- Custom Cursor Element -->
     <div class="custom-cursor"></div>
@@ -615,6 +642,329 @@
                 }, 300); // Wait for fade-out transition (0.3s)
             });
         });
+
+        /*
+           Animated & Scroll-Reactive Halftone Shapes Engine
+           Generates randomized large circles and geometric shapes rendered as
+           fading halftone dot fields, cached onto offscreen canvases and driven
+           by both continuous ambient motion and smooth scroll parallax/velocity.
+        */
+        const halftoneCanvas = document.getElementById('halftoneCanvas');
+        const ctx = halftoneCanvas ? halftoneCanvas.getContext('2d') : null;
+
+        if (halftoneCanvas && ctx) {
+            const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+            const SHAPE_TYPES = [
+                'circle', 'circle', 'circle',
+                'ring', 'diamond', 'triangle',
+                'hexagon', 'pill', 'cross', 'crescent'
+            ];
+
+            const PALETTES = [
+                { rgb: '30, 90, 142', maxAlpha: 0.46 },
+                { rgb: '30, 90, 142', maxAlpha: 0.36 },
+                { rgb: '46, 122, 186', maxAlpha: 0.30 },
+                { rgb: '255, 255, 255', maxAlpha: 0.16 }
+            ];
+
+            const rand = (min, max) => min + Math.random() * (max - min);
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+            const mod = (n, m) => ((n % m) + m) % m;
+
+            const sdEquilateralTriangle = (x, y, r) => {
+                const k = Math.sqrt(3);
+                let px = Math.abs(x) - r;
+                let py = y + r / k;
+                if (px + k * py > 0) {
+                    const nx = (px - k * py) / 2;
+                    const ny = (-k * px - py) / 2;
+                    px = nx;
+                    py = ny;
+                }
+                px -= clamp(px, -2 * r, 0);
+                return -Math.hypot(px, py) * Math.sign(py);
+            };
+
+            const sdHexagon = (x, y, r) => {
+                const kx = -0.866025404;
+                const ky = 0.5;
+                const kz = 0.577350269;
+                let px = Math.abs(x);
+                let py = Math.abs(y);
+                const dot = 2 * Math.min(kx * px + ky * py, 0);
+                px -= dot * kx;
+                py -= dot * ky;
+                px -= clamp(px, -kz * r, kz * r);
+                py -= r;
+                return Math.hypot(px, py) * Math.sign(py);
+            };
+
+            const getShapeStrength = (type, nx, ny) => {
+                switch (type) {
+                    case 'circle':
+                        return clamp(1 - Math.hypot(nx, ny), 0, 1);
+                    case 'ring':
+                        return clamp(1 - Math.abs(Math.hypot(nx, ny) - 0.66) / 0.34, 0, 1);
+                    case 'diamond': {
+                        const extent = 0.56;
+                        const corner = 0.18;
+                        const qx = Math.abs(nx) - extent;
+                        const qy = Math.abs(ny) - extent;
+                        const sdf = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - corner;
+                        return clamp(-sdf / 0.68, 0, 1);
+                    }
+                    case 'triangle':
+                        return clamp(-sdEquilateralTriangle(nx, ny, 0.72) / 0.415, 0, 1);
+                    case 'hexagon':
+                        return clamp(-sdHexagon(nx, ny, 0.78) / 0.78, 0, 1);
+                    case 'pill': {
+                        const dx = Math.max(0, Math.abs(nx) - 0.52);
+                        return clamp(1 - Math.hypot(dx, ny) / 0.36, 0, 1);
+                    }
+                    case 'cross': {
+                        const h = clamp(1 - Math.hypot(Math.max(0, Math.abs(nx) - 0.6), ny) / 0.25, 0, 1);
+                        const v = clamp(1 - Math.hypot(nx, Math.max(0, Math.abs(ny) - 0.6)) / 0.25, 0, 1);
+                        return Math.max(h, v);
+                    }
+                    case 'crescent': {
+                        const outer = Math.hypot(nx, ny) - 0.92;
+                        const inner = Math.hypot(nx - 0.36, ny + 0.14) - 0.76;
+                        return clamp(-Math.max(outer, -inner) / 0.28, 0, 1);
+                    }
+                    default:
+                        return 0;
+                }
+            };
+
+            const createHalftoneSprite = (shape, dpr) => {
+                const pixelSize = Math.ceil(shape.size * dpr);
+                const sprite = document.createElement('canvas');
+                sprite.width = pixelSize;
+                sprite.height = pixelSize;
+                const sCtx = sprite.getContext('2d');
+                sCtx.scale(dpr, dpr);
+
+                const half = shape.size / 2;
+                const radius = shape.size * 0.46;
+                const pitch = shape.pitch;
+                const rowStep = pitch * 0.8660254;
+                const cosG = Math.cos(shape.gridAngle);
+                const sinG = Math.sin(shape.gridAngle);
+                const cosF = Math.cos(shape.fadeAngle);
+                const sinF = Math.sin(shape.fadeAngle);
+                const span = shape.size * 0.75;
+
+                const BUCKETS = 32;
+                const bucketPaths = Array.from({ length: BUCKETS }, () => []);
+
+                for (let row = -Math.ceil(span / rowStep); row <= Math.ceil(span / rowStep); row++) {
+                    const gy = row * rowStep;
+                    const rowOffset = (row & 1) ? pitch * 0.5 : 0;
+
+                    for (let col = -Math.ceil(span / pitch); col <= Math.ceil(span / pitch); col++) {
+                        const gx = col * pitch + rowOffset;
+                        const x = gx * cosG - gy * sinG;
+                        const y = gx * sinG + gy * cosG;
+
+                        const nx = x / radius;
+                        const ny = y / radius;
+                        if (nx * nx + ny * ny > 1.05) continue;
+
+                        const baseMask = getShapeStrength(shape.type, nx, ny);
+                        if (baseMask <= 0.02) continue;
+
+                        let strength = Math.pow(baseMask, 0.9);
+                        if (shape.directionalFade) {
+                            const grad = clamp(0.15 + 0.85 * ((nx * cosF + ny * sinF) * 0.5 + 0.5), 0, 1);
+                            strength *= Math.pow(grad, 0.85);
+                        }
+                        if (strength <= 0.03) continue;
+
+                        const bucket = clamp(Math.floor(strength * BUCKETS), 0, BUCKETS - 1);
+                        bucketPaths[bucket].push(half + x, half + y);
+                    }
+                }
+
+                for (let b = 0; b < BUCKETS; b++) {
+                    const pts = bucketPaths[b];
+                    if (!pts.length) continue;
+
+                    const s = (b + 0.5) / BUCKETS;
+                    const dotR = pitch * 0.36 * Math.pow(s, 0.72);
+                    const alpha = shape.palette.maxAlpha * Math.pow(s, 0.8);
+
+                    sCtx.fillStyle = `rgba(${shape.palette.rgb}, ${alpha.toFixed(3)})`;
+                    sCtx.beginPath();
+                    for (let i = 0; i < pts.length; i += 2) {
+                        const px = pts[i];
+                        const py = pts[i + 1];
+                        sCtx.moveTo(px + dotR, py);
+                        sCtx.arc(px, py, dotR, 0, Math.PI * 2);
+                    }
+                    sCtx.fill();
+                }
+
+                return sprite;
+            };
+
+            let vw = window.innerWidth;
+            let vh = window.innerHeight;
+            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+            let lastBuildWidth = 0;
+            let shapes = [];
+
+            const buildShapes = () => {
+                vw = window.innerWidth;
+                vh = window.innerHeight;
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+                lastBuildWidth = vw;
+
+                halftoneCanvas.width = Math.floor(vw * dpr);
+                halftoneCanvas.height = Math.floor(vh * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const isMobile = vw <= 768;
+                const cols = isMobile ? 2 : 3;
+                const rows = 2;
+                const cells = [];
+
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        cells.push({ r, c });
+                    }
+                }
+
+                // Fisher-Yates shuffle for balanced randomness
+                for (let i = cells.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [cells[i], cells[j]] = [cells[j], cells[i]];
+                }
+
+                shapes = cells.map((cell, idx) => {
+                    const size = isMobile ? rand(360, 620) : rand(580, 1020);
+                    const pitch = isMobile ? Math.round(rand(7, 10)) : Math.round(rand(8, 13));
+                    const shape = {
+                        type: SHAPE_TYPES[Math.floor(Math.random() * SHAPE_TYPES.length)],
+                        size,
+                        pitch,
+                        palette: PALETTES[idx % PALETTES.length],
+                        gridAngle: rand(0, Math.PI),
+                        fadeAngle: rand(0, Math.PI * 2),
+                        directionalFade: Math.random() < 0.5,
+                        baseX: (cell.c + rand(0.1, 0.9)) / cols,
+                        baseY: (cell.r + rand(0.1, 0.9)) / rows,
+                        baseAngle: rand(0, Math.PI * 2),
+                        rotSpeed: (Math.random() < 0.5 ? -1 : 1) * rand(0.04, 0.14),
+                        floatAmpX: rand(14, 42),
+                        floatAmpY: rand(12, 34),
+                        floatSpeedX: rand(0.22, 0.55),
+                        floatSpeedY: rand(0.2, 0.5),
+                        driftSpeedY: (Math.random() < 0.5 ? -1 : 1) * rand(4, 14),
+                        pulseSpeed: rand(0.35, 0.85),
+                        alphaSpeed: rand(0.3, 0.75),
+                        phaseX: rand(0, Math.PI * 2),
+                        phaseY: rand(0, Math.PI * 2),
+                        phasePulse: rand(0, Math.PI * 2),
+                        phaseAlpha: rand(0, Math.PI * 2),
+                        parallax: rand(0.25, 0.95),
+                        scrollSpin: (Math.random() < 0.5 ? -1 : 1) * rand(0.0005, 0.0018),
+                        scrollWaveX: (Math.random() < 0.5 ? -1 : 1) * rand(25, 85),
+                        waveFreq: rand(0.7, 1.5),
+                        scrollScaleBoost: rand(0.08, 0.18)
+                    };
+                    shape.sprite = createHalftoneSprite(shape, dpr);
+                    return shape;
+                });
+            };
+
+            const getScrollTop = () => window.scrollY || document.documentElement.scrollTop || 0;
+
+            let targetScrollY = getScrollTop();
+            let smoothScrollY = targetScrollY;
+            let lastScrollY = targetScrollY;
+            let targetVelocity = 0;
+            let smoothVelocity = 0;
+            const startTime = performance.now();
+
+            const drawFrame = (now) => {
+                const elapsed = prefersReducedMotion ? 0 : (now - startTime) * 0.001;
+                const maxScroll = Math.max(1, document.documentElement.scrollHeight - vh);
+
+                smoothScrollY += (targetScrollY - smoothScrollY) * 0.1;
+                smoothVelocity += (targetVelocity - smoothVelocity) * 0.14;
+                targetVelocity *= 0.86;
+
+                const scrollProgress = clamp(smoothScrollY / maxScroll, 0, 1);
+
+                ctx.clearRect(0, 0, vw, vh);
+                ctx.globalCompositeOperation = 'screen';
+
+                for (let i = 0; i < shapes.length; i++) {
+                    const s = shapes[i];
+                    const margin = s.size * 0.65;
+                    const fieldH = vh + margin * 2;
+
+                    const floatX = Math.sin(elapsed * s.floatSpeedX + s.phaseX) * s.floatAmpX;
+                    const floatY = elapsed * s.driftSpeedY + Math.cos(elapsed * s.floatSpeedY + s.phaseY) * s.floatAmpY;
+                    const waveX = Math.sin(scrollProgress * Math.PI * 2 * s.waveFreq + s.phaseX) * s.scrollWaveX;
+
+                    const x = s.baseX * vw + floatX + waveX;
+                    const travelY = smoothScrollY * s.parallax + floatY;
+                    const y = mod(s.baseY * fieldH - travelY, fieldH) - margin;
+
+                    const angle = s.baseAngle + elapsed * s.rotSpeed + smoothScrollY * s.scrollSpin;
+                    const pulse = 1 + Math.sin(elapsed * s.pulseSpeed + s.phasePulse) * 0.08;
+                    const scale = pulse * (1 + smoothVelocity * s.scrollScaleBoost);
+                    const shimmer = 0.82 + 0.18 * Math.sin(elapsed * s.alphaSpeed + s.phaseAlpha);
+                    const alpha = Math.min(1, shimmer * (1 + smoothVelocity * 0.45));
+
+                    ctx.save();
+                    ctx.globalAlpha = alpha;
+                    ctx.translate(x, y);
+                    ctx.rotate(angle);
+                    ctx.scale(scale, scale);
+                    ctx.drawImage(s.sprite, -s.size / 2, -s.size / 2, s.size, s.size);
+                    ctx.restore();
+                }
+
+                if (!prefersReducedMotion) {
+                    requestAnimationFrame(drawFrame);
+                }
+            };
+
+            const onScroll = () => {
+                const currentY = getScrollTop();
+                const delta = Math.abs(currentY - lastScrollY);
+                lastScrollY = currentY;
+                targetScrollY = currentY;
+                targetVelocity = Math.min(1, Math.max(targetVelocity, delta / 55));
+            };
+
+            const onResize = () => {
+                const nextWidth = window.innerWidth;
+                if (Math.abs(nextWidth - lastBuildWidth) > 80) {
+                    buildShapes();
+                } else {
+                    vw = nextWidth;
+                    vh = window.innerHeight;
+                    dpr = Math.min(window.devicePixelRatio || 1, 2);
+                    halftoneCanvas.width = Math.floor(vw * dpr);
+                    halftoneCanvas.height = Math.floor(vh * dpr);
+                    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                }
+                if (prefersReducedMotion) {
+                    drawFrame(startTime);
+                }
+            };
+
+            buildShapes();
+            if (!prefersReducedMotion) {
+                window.addEventListener('scroll', onScroll, { passive: true });
+            }
+            window.addEventListener('resize', onResize, { passive: true });
+            requestAnimationFrame(drawFrame);
+        }
     </script>
 </body>
 
